@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Versus RPG Damage Calculator</title>
+<style>
+  body { font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; max-width: 520px; margin: 2rem auto; padding: 0 1rem; }
+  h1 { font-size: 1.25rem; margin-bottom: 1rem; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; margin-bottom: .75rem; }
+  label { display: flex; flex-direction: column; font-size: .9rem; gap: .35rem; }
+  input[type="number"] { padding: .6rem .7rem; font-size: 1rem; border: 1px solid #ccc; border-radius: .6rem; }
+  .btns { display: flex; gap: .5rem; margin: .5rem 0 1rem; }
+  button { padding: .6rem .9rem; font-size: 1rem; border: 1px solid #ccc; border-radius: .6rem; cursor: pointer; background: #f6f6f6; }
+  button.primary { background: #eaeaea; font-weight: 600; }
+  .result { padding: .75rem; background: #fafafa; border: 1px solid #eee; border-radius: .6rem; font-size: .95rem; }
+  .muted { color: #666; font-size: .9rem; }
+  .opts { display:flex; flex-direction:column; gap:.35rem; margin-top:.5rem; }
+  .opt { display:flex; gap:.5rem; align-items:center; }
+</style>
+</head>
+<body>
+  <h1>Versus RPG Damage Calculator</h1>
+
+  <div class="row">
+    <label>Current HP
+      <input id="hp" type="number" inputmode="numeric" min="0" step="1" value="0" />
+    </label>
+    <label>Damage Reduction (DR)
+      <input id="dr" type="number" inputmode="numeric" min="0" step="1" value="0" />
+    </label>
+  </div>
+
+  <div class="row">
+    <label>Incoming Damage
+      <input id="dmg" type="number" inputmode="numeric" min="0" step="1" placeholder="e.g., 17" />
+    </label>
+    <label>Options
+      <div class="opts">
+        <div class="opt">
+          <input id="resist" type="checkbox" />
+          <span class="muted">Resistant</span>
+        </div>
+        <div class="opt">
+          <input id="vulnerable" type="checkbox" />
+          <span class="muted">Vulnerable</span>
+        </div>
+        <div class="opt">
+          <input id="armorPiercing" type="checkbox" />
+          <span class="muted">Armor Piercing</span>
+        </div>
+        <div class="opt">
+          <input id="noNegative" type="checkbox" checked />
+          <span class="muted">Don’t drop below 0 HP</span>
+        </div>
+        <div class="opt">
+          <input id="autoClear" type="checkbox" checked />
+          <span class="muted">Clear Damage after apply</span>
+        </div>
+      </div>
+    </label>
+  </div>
+
+  <div class="btns">
+    <button class="primary" id="applyBtn">Apply Damage (Enter)</button>
+    <button id="healBtn" title="Add healing to HP">Heal</button>
+    <button id="resetBtn" title="Reset HP to a value and clear damage">Reset</button>
+  </div>
+
+  <div id="result" class="result">Result will appear here.</div>
+
+<script>
+(function () {
+  const $ = id => document.getElementById(id);
+  const hpEl = $('hp'), drEl = $('dr'), dmgEl = $('dmg');
+  const resistEl = $('resist'), vulnEl = $('vulnerable'), apEl = $('armorPiercing');
+  const noNegativeEl = $('noNegative'), autoClearEl = $('autoClear');
+  const resultEl = $('result');
+  const applyBtn = $('applyBtn'), healBtn = $('healBtn'), resetBtn = $('resetBtn');
+
+  function load() {
+    const saved = JSON.parse(localStorage.getItem('versusDRCalc') || '{}');
+    if (typeof saved.hp === 'number') hpEl.value = saved.hp;
+    if (typeof saved.dr === 'number') drEl.value = saved.dr;
+    if (typeof saved.resist === 'boolean') resistEl.checked = saved.resist;
+    if (typeof saved.vuln === 'boolean') vulnEl.checked = saved.vuln;
+    if (typeof saved.ap === 'boolean') apEl.checked = saved.ap;
+  }
+  function save() {
+    localStorage.setItem('versusDRCalc', JSON.stringify({
+      hp: toInt(hpEl.value, 0),
+      dr: toInt(drEl.value, 0),
+      resist: !!resistEl.checked,
+      vuln: !!vulnEl.checked,
+      ap: !!apEl.checked
+    }));
+  }
+
+  function toInt(v, fallback=0) {
+    const n = parseInt(v, 10);
+    return Number.isFinite(n) ? n : fallback;
+  }
+  function clampMin0(n) { return n < 0 ? 0 : n; }
+
+  resistEl.addEventListener('change', () => { if (resistEl.checked) vulnEl.checked = false; save(); });
+  vulnEl.addEventListener('change', () => { if (vulnEl.checked) resistEl.checked = false; save(); });
+  apEl.addEventListener('change', save);
+
+  function applyDamage() {
+    let hp = toInt(hpEl.value, 0);
+    let dr = clampMin0(toInt(drEl.value, 0));
+    const dmg = clampMin0(toInt(dmgEl.value, 0));
+
+    // Armor Piercing ignores DR
+    if (apEl.checked) dr = 0;
+
+    let afterDR = Math.max(0, dmg - dr);
+
+    let modified = afterDR;
+    if (resistEl.checked) modified = Math.floor(modified / 2);
+    if (vulnEl.checked)   modified = modified * 2;
+
+    let newHP = hp - modified;
+    if (noNegativeEl.checked) newHP = Math.max(0, newHP);
+
+    hpEl.value = newHP;
+
+    const steps = [`Damage ${dmg}`];
+    if (apEl.checked) {
+      steps.push(`Armor Piercing → ignores DR`);
+    } else {
+      steps.push(`after DR ${dr} = ${afterDR}`);
+    }
+    if (resistEl.checked) steps.push(`resist → ${Math.floor(afterDR / 2)}`);
+    if (vulnEl.checked) steps.push(`vulnerable → ${resistEl.checked ? Math.floor(afterDR / 2) * 2 : afterDR * 2}`);
+
+    resultEl.textContent = `${steps.join(' → ')}. New HP: ${newHP}.`;
+
+    if (autoClearEl.checked) dmgEl.value = '';
+
+    save();
+    dmgEl.focus();
+  }
+
+  function heal() {
+    const amt = toInt(prompt('Healing amount:'), 0);
+    if (!Number.isFinite(amt)) return;
+    const healAmt = Math.max(0, amt);
+    const newHP = toInt(hpEl.value, 0) + healAmt;
+    hpEl.value = newHP;
+    resultEl.textContent = `Healed ${healAmt}. New HP: ${newHP}.`;
+    save();
+  }
+
+  function resetAll() {
+    const setTo = toInt(prompt('Set HP to:'), 0);
+    if (!Number.isFinite(setTo)) return;
+    hpEl.value = Math.max(0, setTo);
+    dmgEl.value = '';
+    resultEl.textContent = `HP reset to ${hpEl.value}.`;
+    save();
+    dmgEl.focus();
+  }
+
+  applyBtn.addEventListener('click', applyDamage);
+  healBtn.addEventListener('click', heal);
+  resetBtn.addEventListener('click', resetAll);
+  dmgEl.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); applyDamage(); }
+  });
+  [hpEl, drEl].forEach(el => el.addEventListener('input', save));
+
+  load();
+  dmgEl.focus();
+})();
+</script>
+</body>
+</html>
